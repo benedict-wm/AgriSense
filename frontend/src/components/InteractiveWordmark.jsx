@@ -2,9 +2,9 @@ import React, { useEffect, useRef } from 'react';
 
 /**
  * Razor-sharp high-DPI vector/serif "AGRISENSE" wordmark (#0A0D0B) on a 100% transparent canvas.
- * - At rest: draws crisp, solid, full-resolution vector typography (zero dots, zero blur, zero pixelation).
- * - On cursor hover: dissolves strictly into scattering particles around the pointer, then
- *   smoothly reforms straight back into razor-sharp solid text once the cursor leaves.
+ * - Clears the FULL backing pixel buffer every frame (zero subpixel edge lines at 125%/150% DPR).
+ * - Renders crisp, smooth vector typography with NO pixel-grid blocks at rest or away from the cursor.
+ * - Dissolves only the particles near the pointer into scattering dust on hover, then smoothly reforms.
  */
 export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
   const containerRef = useRef(null);
@@ -14,7 +14,7 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
 
     let raf;
     let width = 0;
@@ -25,22 +25,35 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
     let isPointerActive = false;
     let dissolveActive = false;
     const pointer = { x: -9999, y: -9999, vx: 0, vy: 0, lastX: -9999, lastY: -9999 };
+    const textCanvas = document.createElement('canvas');
+    const textCtx = textCanvas.getContext('2d');
 
     function buildWordmark() {
       const rect = container.getBoundingClientRect();
-      width = Math.max(320, Math.floor(rect.width));
-      height = Math.max(110, Math.floor(rect.height));
+      width = Math.max(320, Math.round(rect.width));
+      height = Math.max(110, Math.round(rect.height));
       dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+      textCanvas.width = canvas.width;
+      textCanvas.height = canvas.height;
       fontSize = Math.min(width * 0.148, height * 0.86, 210);
 
-      // Sample letter alpha pixels for hover scatter particles (only drawn while moving)
+      // Pre-render razor-sharp full-DPI vector wordmark offscreen
+      textCtx.setTransform(1, 0, 0, 1, 0, 0);
+      textCtx.clearRect(0, 0, textCanvas.width, textCanvas.height);
+      textCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      textCtx.fillStyle = '#0A0D0B';
+      textCtx.textAlign = 'center';
+      textCtx.textBaseline = 'middle';
+      textCtx.font = `700 ${fontSize}px "Playfair Display", "Cormorant Garamond", Georgia, serif`;
+      textCtx.fillText(text, width / 2, height * 0.52);
+
+      // Sample logical pixels for smooth cursor dust scatter
       const off = document.createElement('canvas');
       off.width = width;
       off.height = height;
@@ -52,11 +65,10 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
       oCtx.fillText(text, width / 2, height * 0.52);
 
       const img = oCtx.getImageData(0, 0, width, height).data;
-      const step = width >= 1000 ? 3 : 3;
+      const step = 3;
       const next = [];
-
-      for (let y = 0; y < height; y += step) {
-        for (let x = 0; x < width; x += step) {
+      for (let y = 0; y < height - 2; y += step) {
+        for (let x = 0; x < width - 2; x += step) {
           const idx = (y * width + x) * 4;
           if (img[idx + 3] > 140) {
             next.push({
@@ -66,7 +78,7 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
               y,
               vx: 0,
               vy: 0,
-              size: step * 0.92,
+              r: 1.15 + ((x * 7 + y * 3) % 5) * 0.18,
               spring: 0.08 + ((x * 7 + y * 13) % 10) * 0.005,
               friction: 0.82 + ((x * 3 + y * 17) % 10) * 0.005,
             });
@@ -76,12 +88,15 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
       particles = next;
     }
 
-    function drawCrispText() {
-      ctx.fillStyle = '#0A0D0B';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `700 ${fontSize}px "Playfair Display", "Cormorant Garamond", Georgia, serif`;
-      ctx.fillText(text, width / 2, height * 0.52);
+    function clearFullBuffer() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function drawVectorWordmark() {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(textCanvas, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     function onMove(e) {
@@ -124,20 +139,23 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
     window.addEventListener('touchend', onLeave);
 
     function tick() {
-      // Always 100% transparent background
-      ctx.clearRect(0, 0, width, height);
+      clearFullBuffer();
 
       if (!dissolveActive) {
-        // Pure razor-sharp vector text at rest!
-        drawCrispText();
+        drawVectorWordmark();
         raf = requestAnimationFrame(tick);
         return;
       }
 
-      const brushR = Math.max(70, Math.min(125, width * 0.088));
+      // Draw crisp vector wordmark everywhere first, then punch soft holes only where particles scatter
+      drawVectorWordmark();
+      const brushR = Math.max(66, Math.min(118, width * 0.082));
       const brushR2 = brushR * brushR;
       let anyDisplaced = false;
 
+      // Punch clean holes where particles are displaced so settled letters remain 100% razor-sharp
+      ctx.save();
+      ctx.globalCompositeOperation = 'destination-out';
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         if (isPointerActive) {
@@ -146,9 +164,9 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
           const d2 = dx * dx + dy * dy;
           if (d2 < brushR2 && d2 > 0.01) {
             const dist = Math.sqrt(d2);
-            const force = (1 - dist / brushR) * 8.0;
-            p.vx += (dx / dist) * force + pointer.vx * 0.16 + (Math.random() - 0.5) * 1.9;
-            p.vy += (dy / dist) * force + pointer.vy * 0.16 + (Math.random() - 0.5) * 1.9;
+            const force = (1 - dist / brushR) * 7.8;
+            p.vx += (dx / dist) * force + pointer.vx * 0.16 + (Math.random() - 0.5) * 1.8;
+            p.vy += (dy / dist) * force + pointer.vy * 0.16 + (Math.random() - 0.5) * 1.8;
           }
         }
 
@@ -160,25 +178,32 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
         p.y += p.vy;
 
         const homeDist = Math.abs(p.x - p.hx) + Math.abs(p.y - p.hy);
-        if (homeDist > 0.8) anyDisplaced = true;
+        if (homeDist > 1.2) {
+          anyDisplaced = true;
+          ctx.beginPath();
+          ctx.arc(p.hx, p.hy, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
 
-        if (homeDist > 1.8) {
-          const alpha = Math.max(0.18, 1 - Math.min(0.7, homeDist / 160));
+      // Draw ONLY displaced scattering dust dots on top
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const homeDist = Math.abs(p.x - p.hx) + Math.abs(p.y - p.hy);
+        if (homeDist > 1.2) {
+          const alpha = Math.max(0.2, 1 - Math.min(0.72, homeDist / 150));
           ctx.fillStyle = `rgba(10, 13, 11, ${alpha.toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * 0.55, 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
           ctx.fill();
-        } else {
-          ctx.fillStyle = '#0A0D0B';
-          ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size * 1.08, p.size * 1.08);
         }
       }
 
       if (!isPointerActive && !anyDisplaced) {
-        // Snap seamlessly back to razor-sharp vector text once settled!
         dissolveActive = false;
-        ctx.clearRect(0, 0, width, height);
-        drawCrispText();
+        clearFullBuffer();
+        drawVectorWordmark();
       }
 
       pointer.vx *= 0.78;
@@ -200,10 +225,10 @@ export default function InteractiveWordmark({ text = 'AGRISENSE' }) {
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-[120px] sm:h-[175px] lg:h-[215px] flex items-center justify-center select-none pointer-events-none"
+      className="relative w-full h-[120px] sm:h-[175px] lg:h-[215px] flex items-center justify-center select-none pointer-events-none border-0 outline-0"
       aria-label={text}
     >
-      <canvas ref={canvasRef} className="block w-full h-full bg-transparent" />
+      <canvas ref={canvasRef} className="block w-full h-full bg-transparent border-0 outline-0" />
       <span className="sr-only">{text}</span>
     </div>
   );

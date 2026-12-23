@@ -2,7 +2,7 @@ import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sprout } from 'lucide-react';
 
-export default function IntroLoader({ visible, progress, onSkip }) {
+export default function IntroLoader({ visible, progress, onSkip, label = 'Preparing soil & weather intelligence' }) {
   return (
     <AnimatePresence>
       {visible && (
@@ -30,7 +30,7 @@ export default function IntroLoader({ visible, progress, onSkip }) {
               />
             </div>
             <p className="text-[10px] uppercase tracking-[0.22em] text-mist-400/70">
-              Preparing soil &amp; weather intelligence
+              {label}
             </p>
           </motion.div>
         </motion.div>

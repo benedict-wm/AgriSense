@@ -69,12 +69,12 @@ export default function PlantParallaxStage() {
       {/* z-[1]: Underground pure #000000 backdrop */}
       <motion.div style={{ opacity: darkBgOpacity }} className="absolute inset-0 z-[1] bg-black" />
 
-      {/* z-[2]: Transparent AGRISENSE stippled wordmark canvas */}
+      {/* z-[2]: Transparent AGRISENSE crisp vector wordmark canvas */}
       <motion.div
         style={{ opacity: wordmarkOpacity, y: wordmarkY }}
-        className="absolute inset-x-0 top-0 z-[2] pt-20 sm:pt-24 px-4 sm:px-8 flex flex-col items-center pointer-events-none"
+        className="absolute inset-x-0 top-0 z-[2] pt-20 sm:pt-24 px-4 sm:px-8 flex flex-col items-center pointer-events-none border-0 outline-0"
       >
-        <div className="w-full max-w-[1400px]">
+        <div className="w-full max-w-[1400px] border-0 outline-0">
           <InteractiveWordmark text="AGRISENSE" />
         </div>
       </motion.div>

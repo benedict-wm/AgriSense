@@ -3,10 +3,9 @@ import { motion } from 'framer-motion';
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
 
 /**
- * Page 1 overlay — 100% transparent over the single shared pinned plant cutout.
- * High-contrast dark ink (#111412 / #1F2622), zero helper text or unwanted badges.
+ * Page 1 overlay — fully localized via `t` across all 11 Indian languages.
  */
-export default function HeroSection({ onStart, onScrollDown }) {
+export default function HeroSection({ t, onStart, onScrollDown }) {
   return (
     <section
       id="section-plant"
@@ -21,11 +20,10 @@ export default function HeroSection({ onStart, onScrollDown }) {
           className="max-w-sm rounded-2xl border border-black/12 bg-white/86 backdrop-blur-md p-4 shadow-[0_10px_30px_rgba(17,20,18,0.10)]"
         >
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#111412] mb-1">
-            Crop &amp; Yield Intelligence
+            {t.hero.eyebrow}
           </p>
           <p className="text-xs sm:text-[13px] font-medium leading-relaxed text-[#1F2622]">
-            Grow smarter for your exact soil, sky &amp; season. Live local weather, honest yield
-            ranges, and practical farming guidance across India.
+            {t.hero.body}
           </p>
         </motion.div>
 
@@ -46,18 +44,18 @@ export default function HeroSection({ onStart, onScrollDown }) {
               <div className="flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#288f61]" />
                 <span className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#111412]">
-                  Live Analysis
+                  {t.hero.liveAnalysis}
                 </span>
               </div>
               <p className="text-xs font-bold text-[#111412] leading-tight">
-                Start Soil &amp; Weather Check
+                {t.hero.cardTitle}
               </p>
               <button
                 type="button"
                 onClick={onStart}
                 className="inline-flex items-center gap-1 rounded-full bg-[#111412] px-3 py-1 text-[10px] font-semibold text-white hover:bg-[#1F2622] transition"
               >
-                <span>Start Now</span>
+                <span>{t.hero.startNow}</span>
                 <ArrowUpRight className="h-3 w-3" />
               </button>
             </div>
@@ -69,7 +67,7 @@ export default function HeroSection({ onStart, onScrollDown }) {
             className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-[0.18em] uppercase text-[#111412] hover:text-[#1e6a48] transition pr-1"
           >
             <ArrowDown className="h-3 w-3" />
-            <span>Scroll to Discover</span>
+            <span>{t.hero.scrollDiscover}</span>
           </button>
         </motion.div>
       </div>

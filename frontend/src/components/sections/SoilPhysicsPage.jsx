@@ -6,12 +6,9 @@ const TEXTURES = ['Clay', 'Loamy', 'Silty', 'Sandy', 'Rocky'];
 const DRAINAGE = ['Poor / Waterlogs', 'Moderate', 'Well-drained', 'Fast / Dry'];
 const MOISTURE_FEELS = ['Sticky', 'Soft ball', 'Crumbly', 'Gritty'];
 
-/**
- * Page 5 — DRAINAGE (Compact docked card, max-w-[400px])
- * Topsoil Depth & Compaction removed so deep roots & soil art stay wide open across the viewport.
- */
-export default function SoilPhysicsPage({ form, setForm, onAnalyze, submitting, drainageWarning }) {
+export default function SoilPhysicsPage({ t, form, setForm, onAnalyze, submitting, drainageWarning }) {
   const phys = form.soilPhysics;
+  const d = t.drainage;
   const setPhys = (patch) =>
     setForm((prev) => ({
       ...prev,
@@ -34,18 +31,17 @@ export default function SoilPhysicsPage({ form, setForm, onAnalyze, submitting, 
       >
         <div>
           <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#98E68C]">
-            03 · Texture &amp; Drainage
+            {d.step}
           </span>
           <h2 className="mt-1 text-xl font-bold tracking-tight text-gradient-sage">
-            Quick soil feel check
+            {d.title}
           </h2>
         </div>
 
-        {/* Soil Texture */}
         <div className="space-y-2">
           <label className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-mist-200">
             <Layers className="h-3.5 w-3.5 text-[#47CF92]" />
-            Soil Texture
+            {d.texture}
           </label>
           <div className="flex flex-wrap gap-1.5">
             {TEXTURES.map((opt) => {
@@ -61,18 +57,17 @@ export default function SoilPhysicsPage({ form, setForm, onAnalyze, submitting, 
                       : 'bg-black/45 border-white/12 text-mist-200 hover:border-white/30'
                   }`}
                 >
-                  {opt}
+                  {d.textures[opt] || opt}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Water Drainage */}
         <div className="space-y-2">
           <label className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-mist-200">
             <Droplets className="h-3.5 w-3.5 text-[#67c8de]" />
-            Water Drainage
+            {d.drainage}
           </label>
           <div className="flex flex-wrap gap-1.5">
             {DRAINAGE.map((opt) => {
@@ -88,18 +83,17 @@ export default function SoilPhysicsPage({ form, setForm, onAnalyze, submitting, 
                       : 'bg-black/45 border-white/12 text-mist-200 hover:border-white/30'
                   }`}
                 >
-                  {opt}
+                  {d.drainOpts[opt] || opt}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Moisture Feel */}
         <div className="space-y-2">
           <label className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-mist-200">
             <Hand className="h-3.5 w-3.5 text-[#98E68C]" />
-            Moisture Feel
+            {d.moisture}
           </label>
           <div className="flex flex-wrap gap-1.5">
             {MOISTURE_FEELS.map((opt) => {
@@ -115,7 +109,7 @@ export default function SoilPhysicsPage({ form, setForm, onAnalyze, submitting, 
                       : 'bg-black/45 border-white/12 text-mist-200 hover:border-white/30'
                   }`}
                 >
-                  {opt}
+                  {d.feels[opt] || opt}
                 </button>
               );
             })}
@@ -138,21 +132,19 @@ export default function SoilPhysicsPage({ form, setForm, onAnalyze, submitting, 
           {submitting ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Analyzing Farm…</span>
+              <span>{t.analyzingBtn}</span>
             </>
           ) : (
             <>
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Analyze My Farm</span>
+              <span>{t.submitBtn}</span>
               <ArrowDown className="h-3.5 w-3.5" />
             </>
           )}
         </button>
 
         {!canAnalyze && (
-          <p className="text-[10px] text-center text-mist-400">
-            Enter your District or City on Page 3 first.
-          </p>
+          <p className="text-[10px] text-center text-mist-400">{d.enterLocFirst}</p>
         )}
       </motion.div>
     </section>

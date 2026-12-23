@@ -125,35 +125,82 @@ def search_indian_locations(query: str, count: int = 6) -> list[dict]:
     q = (query or "").strip()
     if not q:
         return []
+    # Open-Meteo geocoding handles Latin names cleanly; skip straight to Nominatim for Indic scripts
+    if q.isascii():
+        try:
+            resp = requests.get(
+                OPEN_METEO_GEOCODE_URL,
+                params={"name": q, "count": count * 2, "language": "en", "format": "json"},
+                headers=HEADERS,
+                timeout=4,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            results = []
+            for item in data.get("results", []):
+                cc = str(item.get("country_code", "")).upper()
+                country = str(item.get("country", ""))
+                if cc and cc != "IN" and country.lower() != "india":
+                    continue
+                results.append(
+                    _enrich_place(
+                        name=item.get("name", q),
+                        admin1=item.get("admin1", ""),
+                        district=item.get("admin2", item.get("name", q)),
+                        lat=item["latitude"],
+                        lon=item["longitude"],
+                        source="open-meteo",
+                    )
+                )
+                if len(results) >= count:
+                    break
+            if results:
+                return results
+        except Exception:
+            pass
+
+    # Nominatim fallback (handles Telugu, Hindi, Tamil, Kannada, Malayalam, etc. scripts cleanly)
     try:
-        resp = requests.get(
-            OPEN_METEO_GEOCODE_URL,
-            params={"name": q, "count": count * 2, "language": "en", "format": "json"},
+        nom = requests.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={
+                "q": q,
+                "countrycodes": "in",
+                "format": "json",
+                "addressdetails": 1,
+                "limit": count,
+                "accept-language": "en",
+            },
             headers=HEADERS,
-            timeout=6,
+            timeout=5,
         )
-        resp.raise_for_status()
-        data = resp.json()
-        results = []
-        for item in data.get("results", []):
-            cc = str(item.get("country_code", "")).upper()
-            country = str(item.get("country", ""))
-            if cc and cc != "IN" and country.lower() != "india":
-                continue
-            results.append(
+        nom.raise_for_status()
+        nom_results = []
+        for item in nom.json():
+            addr = item.get("address", {})
+            name = (
+                addr.get("city")
+                or addr.get("town")
+                or addr.get("village")
+                or addr.get("state_district")
+                or addr.get("county")
+                or item.get("name")
+                or q
+            )
+            state = addr.get("state", "")
+            district = addr.get("state_district") or addr.get("county") or name
+            nom_results.append(
                 _enrich_place(
-                    name=item.get("name", q),
-                    admin1=item.get("admin1", ""),
-                    district=item.get("admin2", item.get("name", q)),
-                    lat=item["latitude"],
-                    lon=item["longitude"],
-                    source="open-meteo",
+                    name=name,
+                    admin1=state,
+                    district=district,
+                    lat=float(item["lat"]),
+                    lon=float(item["lon"]),
+                    source="nominatim",
                 )
             )
-            if len(results) >= count:
-                break
-        if results:
-            return results
+        if nom_results:
+            return nom_results
     except Exception:
         pass
 

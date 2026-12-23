@@ -1,14 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import {
-  CheckCircle2,
-  Upload,
-  SlidersHorizontal,
-  FileText,
-  X,
-  Droplets,
-  ArrowDown,
-} from 'lucide-react';
+import { CheckCircle2, Upload, SlidersHorizontal, FileText, X, Droplets, ArrowDown } from 'lucide-react';
 import { uploadSoilDocument } from '../../services/api';
 
 const SOILS = [
@@ -20,17 +12,13 @@ const SOILS = [
 
 const IRRIGATION_OPTIONS = ['Rainfed', 'Borewell', 'Canal', 'Drip/Sprinkler'];
 
-/**
- * Page 4 — SOIL & WATER:
- * Soil Type cards, Soil Test Upload (PDF/CSV/TXT/Image), optional N/P/K/pH values,
- * and Water / Irrigation Source. Continues straight to Page 5 (Drainage).
- */
 export default function SoilPage({ t, form, setForm, onNext }) {
   const fileRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [uploadNotice, setUploadNotice] = useState('');
   const [uploadedName, setUploadedName] = useState('');
   const [showSliders, setShowSliders] = useState(false);
+  const sCopy = t.soilPage;
 
   async function handleFile(e) {
     const file = e.target.files?.[0];
@@ -94,17 +82,14 @@ export default function SoilPage({ t, form, setForm, onNext }) {
       >
         <div>
           <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#98E68C]">
-            02 · Soil &amp; Water
+            {sCopy.step}
           </span>
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-gradient-sage">
-            Describe your soil &amp; water
+            {sCopy.title}
           </h2>
-          <p className="mt-1 text-xs text-mist-300/80">
-            Select a soil texture card or upload a Soil Health Card. Optional sliders let you fine-tune exact lab values.
-          </p>
+          <p className="mt-1 text-xs text-mist-300/80">{sCopy.sub}</p>
         </div>
 
-        {/* 4 Visual Soil Cards */}
         <div className="grid grid-cols-2 gap-2.5">
           {SOILS.map((s) => {
             const active = form.soilType === s.id;
@@ -138,7 +123,6 @@ export default function SoilPage({ t, form, setForm, onNext }) {
           })}
         </div>
 
-        {/* Upload Soil Test + Sliders toggle */}
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -155,7 +139,7 @@ export default function SoilPage({ t, form, setForm, onNext }) {
               className="glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs text-mist-100 hover:border-[#98E68C]/45 transition"
             >
               <Upload className="h-3.5 w-3.5 text-[#98E68C]" />
-              <span>{uploading ? 'Reading…' : 'Upload Soil Test'}</span>
+              <span>{uploading ? sCopy.reading : sCopy.uploadShort}</span>
             </button>
 
             <button
@@ -164,7 +148,7 @@ export default function SoilPage({ t, form, setForm, onNext }) {
               className="glass-pill inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs text-mist-200 hover:border-[#98E68C]/45 transition"
             >
               <SlidersHorizontal className="h-3.5 w-3.5 text-[#98E68C]" />
-              <span>Optional N, P, K, pH</span>
+              <span>{sCopy.optionalNpk}</span>
             </button>
 
             {uploadedName && (
@@ -198,7 +182,7 @@ export default function SoilPage({ t, form, setForm, onNext }) {
                     <div className="flex justify-between text-[11px]">
                       <span className="font-medium text-mist-200">{f.label}</span>
                       <span className="text-[#98E68C] font-semibold">
-                        {val !== '' ? `${val}${f.unit ? ` ${f.unit}` : ''}` : 'est'}
+                        {val !== '' ? `${val}${f.unit ? ` ${f.unit}` : ''}` : sCopy.est}
                       </span>
                     </div>
                     <input
@@ -217,11 +201,10 @@ export default function SoilPage({ t, form, setForm, onNext }) {
           )}
         </div>
 
-        {/* Irrigation / Water Source */}
         <div className="space-y-2">
           <label className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-mist-300">
             <Droplets className="h-3.5 w-3.5 text-[#67c8de]" />
-            Water / Irrigation Source
+            {sCopy.waterLabel}
           </label>
           <div className="flex flex-wrap gap-1.5">
             {IRRIGATION_OPTIONS.map((opt) => {
@@ -239,7 +222,7 @@ export default function SoilPage({ t, form, setForm, onNext }) {
                       : 'bg-black/45 border-white/10 text-mist-300 hover:border-white/25'
                   }`}
                 >
-                  {opt}
+                  {sCopy.irrigation[opt] || opt}
                 </button>
               );
             })}
@@ -251,7 +234,7 @@ export default function SoilPage({ t, form, setForm, onNext }) {
           onClick={onNext}
           className="mint-cta flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-semibold"
         >
-          <span>Continue to Drainage &amp; Texture</span>
+          <span>{sCopy.next}</span>
           <ArrowDown className="h-3.5 w-3.5" />
         </button>
       </motion.div>

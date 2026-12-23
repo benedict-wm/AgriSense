@@ -2,11 +2,11 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { ArrowDown } from 'lucide-react';
 
-const SOIL_PREVIEW_DEFAULTS = {
-  red: { soil_label: 'Red Soil', N: 42, P: 38, K: 46, ph: 6.1, source: 'Regional Baseline Preview' },
-  black: { soil_label: 'Black Soil', N: 66, P: 54, K: 72, ph: 7.6, source: 'Regional Baseline Preview' },
-  sandy: { soil_label: 'Sandy Soil', N: 28, P: 24, K: 32, ph: 7.2, source: 'Regional Baseline Preview' },
-  alluvial: { soil_label: 'Alluvial Soil', N: 86, P: 52, K: 56, ph: 6.7, source: 'Regional Baseline Preview' },
+const BASE_VALUES = {
+  red: { N: 42, P: 38, K: 46, ph: 6.1 },
+  black: { N: 66, P: 54, K: 72, ph: 7.6 },
+  sandy: { N: 28, P: 24, K: 32, ph: 7.2 },
+  alluvial: { N: 86, P: 52, K: 56, ph: 6.7 },
 };
 
 function MineralCaption({ symbol, formula, title, mineralDesc, value, unit, note, delay = 0 }) {
@@ -34,15 +34,15 @@ function MineralCaption({ symbol, formula, title, mineralDesc, value, unit, note
   );
 }
 
-/**
- * Page 4 — Geological 3D Nutrient Models in Pure #000000 Void:
- * Clean captions aligned directly underneath each of the 4 natural 3D mineral clusters
- * rendered by NutrientMineralsScene.jsx (never overlapping the rocks/crystals!).
- */
-export default function SoilHorizonReveal({ soil, form, onViewForecast }) {
-  const base = SOIL_PREVIEW_DEFAULTS[form?.soilType] || SOIL_PREVIEW_DEFAULTS.alluvial;
+export default function SoilHorizonReveal({ t, soil, form, onViewForecast }) {
+  const nCopy = t.nutrients;
+  const soilKey = form?.soilType || 'alluvial';
+  const base = BASE_VALUES[soilKey] || BASE_VALUES.alluvial;
+  const soilLabel = t.soilNames?.[soilKey] || soil?.soil_label || 'Soil';
+
   const activeSoil = soil || {
     ...base,
+    source: nCopy.preview,
     N: form?.nutrients?.N !== '' && form?.nutrients?.N != null ? form.nutrients.N : base.N,
     P: form?.nutrients?.P !== '' && form?.nutrients?.P != null ? form.nutrients.P : base.P,
     K: form?.nutrients?.K !== '' && form?.nutrients?.K != null ? form.nutrients.K : base.K,
@@ -63,53 +63,52 @@ export default function SoilHorizonReveal({ soil, form, onViewForecast }) {
     >
       <div className="text-center space-y-1.5 pt-2">
         <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-forest-200/80">
-          Deep Underground · Mineral Nutrient Specimens
+          {nCopy.eyebrow}
         </p>
         <p className="text-xs text-mist-300/75">
-          {activeSoil.soil_label} — {activeSoil.source}
+          {soilLabel} — {activeSoil.source}
         </p>
       </div>
 
-      {/* 2×2 quadrant layout aligned right below each floating 3D geological mineral model */}
       <div className="w-full max-w-[980px] mx-auto grid grid-cols-1 sm:grid-cols-2 gap-y-24 sm:gap-y-44 gap-x-12 pt-28 pb-6">
         <MineralCaption
           symbol="N"
           formula="NO₃⁻"
-          title="Nitrogen"
-          mineralDesc="Quartz-like crystalline shard"
+          title={nCopy.N}
+          mineralDesc={nCopy.dN}
           value={activeSoil.N}
           unit="kg/ha"
-          note={est.N ? 'estimated' : 'measured'}
+          note={est.N ? nCopy.estimated : nCopy.measured}
           delay={0.08}
         />
         <MineralCaption
           symbol="P"
           formula="P₂O₅"
-          title="Phosphorus"
-          mineralDesc="Porous phosphate stone"
+          title={nCopy.P}
+          mineralDesc={nCopy.dP}
           value={activeSoil.P}
           unit="kg/ha"
-          note={est.P ? 'estimated' : 'measured'}
+          note={est.P ? nCopy.estimated : nCopy.measured}
           delay={0.18}
         />
         <MineralCaption
           symbol="K"
           formula="K₂O"
-          title="Potassium"
-          mineralDesc="Sylvite potash crystal"
+          title={nCopy.K}
+          mineralDesc={nCopy.dK}
           value={activeSoil.K}
           unit="kg/ha"
-          note={est.K ? 'estimated' : 'measured'}
+          note={est.K ? nCopy.estimated : nCopy.measured}
           delay={0.28}
         />
         <MineralCaption
           symbol="pH"
           formula="H⁺"
-          title="Soil Balance"
-          mineralDesc="Veined basalt pebbles"
+          title={nCopy.pH}
+          mineralDesc={nCopy.dpH}
           value={activeSoil.ph}
           unit=""
-          note={est.ph ? 'estimated' : 'measured'}
+          note={est.ph ? nCopy.estimated : nCopy.measured}
           delay={0.38}
         />
       </div>
@@ -120,7 +119,7 @@ export default function SoilHorizonReveal({ soil, form, onViewForecast }) {
           onClick={onViewForecast}
           className="glass-pill inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-medium text-forest-100 hover:border-forest-300/50 transition"
         >
-          <span>View Weather, Forecast &amp; Care Report</span>
+          <span>{nCopy.next}</span>
           <ArrowDown className="h-3.5 w-3.5 text-forest-300" />
         </button>
       </div>

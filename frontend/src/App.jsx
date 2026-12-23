@@ -60,6 +60,7 @@ const USER_KEY = 'agrisense_active_user_v1';
 export default function App() {
   const [lang, setLang] = useState('en');
   const [langAuto, setLangAuto] = useState(false);
+  const [manualLangChosen, setManualLangChosen] = useState(false);
   const [form, setForm] = useState(INITIAL_FORM);
   const [detectedInfo, setDetectedInfo] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -131,11 +132,50 @@ export default function App() {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function handleLocationResolved(loc) {
+  // Silently auto-detect state language on startup ONLY if GPS permission was already granted
+  useEffect(() => {
+    if (!navigator.permissions || !navigator.geolocation) return;
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((perm) => {
+        if (perm.state !== 'granted') return;
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+          try {
+            const data = await reverseLocate(pos.coords.latitude, pos.coords.longitude);
+            const loc = data?.location;
+            if (!loc) return;
+            setForm((prev) =>
+              prev.locationQuery
+                ? prev
+                : {
+                    ...prev,
+                    locationQuery: loc.display_name,
+                    state: loc.state,
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                    soilType: prev.soilTouched ? prev.soilType : loc.suggested_soil || prev.soilType,
+                    selectedFromList: true,
+                  }
+            );
+            setDetectedInfo(loc);
+            if (loc.detected_language) {
+              setLang(loc.detected_language);
+              setLangAuto(true);
+            }
+          } catch {
+            // silently keep default
+          }
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  function handleLocationResolved(loc, forceAuto = true) {
     setDetectedInfo(loc);
-    if (loc?.detected_language) {
+    if (loc?.detected_language && (forceAuto || !manualLangChosen)) {
       setLang(loc.detected_language);
       setLangAuto(true);
+      if (forceAuto) setManualLangChosen(false);
     }
   }
 
@@ -176,40 +216,46 @@ export default function App() {
     localStorage.setItem(PLOTS_KEY, JSON.stringify(next));
   }
 
-  async function runAnalysis() {
+  async function runAnalysis(overrideForm = null, opts = {}) {
+    const { scrollToResults = true } = opts;
+    const activeForm = overrideForm || form;
     setSubmitting(true);
     setError('');
     try {
       const payload = {
-        location_query: form.locationQuery.trim(),
-        state: form.state || undefined,
-        latitude: form.latitude ?? undefined,
-        longitude: form.longitude ?? undefined,
-        soil_type: form.soilType,
-        season: form.season,
-        land_acres: parseFloat(form.landAcres) || 2.0,
-        land_unit: form.landUnit,
-        irrigation_source: form.irrigationSource || undefined,
-        previous_crop: form.previousCrop.trim() || undefined,
-        crop_goal: form.cropGoal || undefined,
-        soil_texture: form.soilPhysics.soilTexture,
-        water_drainage: form.soilPhysics.waterDrainage,
-        moisture_feel: form.soilPhysics.moistureFeel,
-        manual_n: form.nutrients.N !== '' ? parseFloat(form.nutrients.N) : undefined,
-        manual_p: form.nutrients.P !== '' ? parseFloat(form.nutrients.P) : undefined,
-        manual_k: form.nutrients.K !== '' ? parseFloat(form.nutrients.K) : undefined,
-        manual_ph: form.nutrients.ph !== '' ? parseFloat(form.nutrients.ph) : undefined,
-        soil_source_label: form.soilSourceLabel || undefined,
+        location_query: (activeForm.locationQuery || '').trim(),
+        state: activeForm.state || undefined,
+        latitude: activeForm.latitude ?? undefined,
+        longitude: activeForm.longitude ?? undefined,
+        soil_type: activeForm.soilType,
+        season: activeForm.season,
+        land_acres: parseFloat(activeForm.landAcres) || 2.0,
+        land_unit: activeForm.landUnit,
+        irrigation_source: activeForm.irrigationSource || undefined,
+        previous_crop: (activeForm.previousCrop || '').trim() || undefined,
+        crop_goal: activeForm.cropGoal || undefined,
+        soil_texture: activeForm.soilPhysics.soilTexture,
+        water_drainage: activeForm.soilPhysics.waterDrainage,
+        moisture_feel: activeForm.soilPhysics.moistureFeel,
+        manual_n: activeForm.nutrients.N !== '' ? parseFloat(activeForm.nutrients.N) : undefined,
+        manual_p: activeForm.nutrients.P !== '' ? parseFloat(activeForm.nutrients.P) : undefined,
+        manual_k: activeForm.nutrients.K !== '' ? parseFloat(activeForm.nutrients.K) : undefined,
+        manual_ph: activeForm.nutrients.ph !== '' ? parseFloat(activeForm.nutrients.ph) : undefined,
+        soil_source_label: activeForm.soilSourceLabel || undefined,
       };
       const data = await getRecommendation(payload);
       setResult(data);
-      handleLocationResolved(data.location);
+      handleLocationResolved(data.location, false);
 
-      setTimeout(() => {
-        scrollToId('section-molecules');
-      }, 180);
+      if (scrollToResults) {
+        setTimeout(() => {
+          scrollToId('section-molecules');
+        }, 180);
+      }
+      return data;
     } catch {
       setError('Could not complete analysis. Make sure the FastAPI backend is running on port 8000.');
+      return null;
     } finally {
       setSubmitting(false);
     }
@@ -269,6 +315,7 @@ export default function App() {
       <IntroLoader
         visible={showLoader}
         progress={introProgress}
+        label={t.loader}
         onSkip={() => {
           setIntroProgress(1);
           setShowLoader(false);
@@ -306,7 +353,7 @@ export default function App() {
                       : 'text-[#1F2622] hover:text-[#0A0D0B]'
                   }`}
                 >
-                  {link.label}
+                  {t.nav[link.label] || link.label}
                 </button>
               );
             })}
@@ -316,7 +363,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setVoiceOpen((v) => !v)}
-              title="Open Voice Mode"
+              title={t.nav.voiceMode}
               className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[10px] font-semibold whitespace-nowrap border transition ${
                 voiceOpen
                   ? 'bg-[#111412] border-[#111412] text-[#98E68C]'
@@ -324,7 +371,7 @@ export default function App() {
               }`}
             >
               <Mic className="h-3.5 w-3.5 text-[#288f61]" />
-              <span className="hidden sm:inline">Voice Mode</span>
+              <span className="hidden sm:inline">{t.nav.voiceMode}</span>
             </button>
 
             <LanguageSwitcher
@@ -334,6 +381,7 @@ export default function App() {
               onChange={(code) => {
                 setLang(code);
                 setLangAuto(false);
+                setManualLangChosen(true);
               }}
             />
 
@@ -346,7 +394,7 @@ export default function App() {
                 boxShadow: '0 4px 14px rgba(71, 207, 146, 0.28)',
               }}
             >
-              Start Analysis
+              {t.nav.startAnalysis}
             </button>
           </div>
         </div>
@@ -379,7 +427,7 @@ export default function App() {
                     : 'opacity-0 group-hover:opacity-85 text-mist-300'
                 }`}
               >
-                {dot.label}
+                {t.nav[dot.label] || dot.label}
               </span>
               <span
                 className={`block rounded-full transition-all duration-300 ${
@@ -399,22 +447,33 @@ export default function App() {
 
       {/* Modern Bottom-Right Floating Voice Mode Sheet */}
       <VoiceModeDrawer
+        t={t}
         open={voiceOpen}
         onClose={() => setVoiceOpen(false)}
         langCode={lang}
+        onLangChange={(code) => {
+          setLang(code);
+          setLangAuto(false);
+          setManualLangChosen(true);
+        }}
         result={result}
         form={form}
+        setForm={setForm}
+        onLocationResolved={handleLocationResolved}
+        onAnalyzeForVoice={runAnalysis}
         onVoiceAction={handleVoiceAction}
       />
 
       {/* Exact 7-Page Flow */}
       <main className="relative z-10">
         <HeroSection
+          t={t}
           onStart={() => scrollToId('section-auth')}
           onScrollDown={() => scrollToId('section-auth')}
         />
 
         <AuthPage
+          t={t}
           user={user}
           onAuthChange={handleAuthChange}
           savedPlots={savedPlots}
@@ -431,6 +490,7 @@ export default function App() {
           onLangChange={(code) => {
             setLang(code);
             setLangAuto(false);
+            setManualLangChosen(true);
           }}
           form={form}
           setForm={setForm}
@@ -447,6 +507,7 @@ export default function App() {
         />
 
         <SoilPhysicsPage
+          t={t}
           form={form}
           setForm={setForm}
           onAnalyze={runAnalysis}
@@ -462,6 +523,7 @@ export default function App() {
         />
 
         <FinalReportPage
+          t={t}
           langCode={lang}
           result={result}
           landUnit={form.landUnit}

@@ -19,6 +19,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { getLocalizedCropName } from '../../i18n/cropNames';
+import { VOICE_REPLIES, VOICE_SEASON_LABELS, VOICE_SOIL_NAMES } from '../../i18n/voiceCopy';
 import { useSpeechReadout } from '../../hooks/useSpeechReadout';
 
 function dedupeLocation(label) {
@@ -90,12 +91,8 @@ function CompactSevenDayChart({ days }) {
   );
 }
 
-/**
- * Page 7 — Unified Final Dashboard (`REPORT`):
- * Combines live Open-Meteo Weather, Crop Recommendation Hero (top 3 switcher),
- * and tabbed stage-by-stage Fertilizer & Organic-First Pest Care schedules.
- */
 export default function FinalReportPage({
+  t,
   langCode,
   result,
   landUnit = 'acres',
@@ -105,6 +102,7 @@ export default function FinalReportPage({
   const [selectedCropId, setSelectedCropId] = useState(null);
   const [careTab, setCareTab] = useState('fertilizer');
   const { speak, stop, speaking, supported } = useSpeechReadout();
+  const r = t.report;
 
   const top3 = useMemo(() => {
     if (!result) return [];
@@ -116,19 +114,15 @@ export default function FinalReportPage({
       <section id="section-report" className="min-h-screen w-full flex items-center justify-center px-6 py-24">
         <div className="glass-card-strong rounded-[30px] p-9 text-center max-w-lg space-y-4">
           <CloudRain className="mx-auto h-9 w-9 text-[#98E68C]" />
-          <h2 className="text-2xl sm:text-3xl font-bold text-gradient-sage">
-            Weather, Forecast &amp; Crop Care
-          </h2>
-          <p className="text-xs sm:text-sm text-mist-300/85">
-            Enter your location (Page 3), soil &amp; water (Page 4), and drainage feel (Page 5), then click Analyze My Farm to load your complete unified report.
-          </p>
+          <h2 className="text-2xl sm:text-3xl font-bold text-gradient-sage">{r.title}</h2>
+          <p className="text-xs sm:text-sm text-mist-300/85">{r.emptyBody}</p>
           <button
             type="button"
             onClick={onRunAnalysis}
             className="mint-cta inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-semibold"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Complete Farm Inputs</span>
+            <span>{r.completeBtn}</span>
           </button>
         </div>
       </section>
@@ -137,7 +131,7 @@ export default function FinalReportPage({
 
   const { weather, location, soil, drainage_warning: drainageWarning, season } = result;
   const cleanPlace = dedupeLocation(location?.display_name || location?.state);
-  const seasonLabel = season === 'Summer' ? 'Zaid' : season;
+  const seasonLabel = season === 'Summer' ? t.seasonZaid : (t.seasons?.[season] || season);
   const activeCrop = top3.find((c) => c.crop_id === selectedCropId) || top3[0];
   const localName = getLocalizedCropName(activeCrop.crop_id, langCode);
   const isHa = landUnit === 'hectares';
@@ -151,20 +145,40 @@ export default function FinalReportPage({
     disclaimer: 'Verify exact dosage with your local Krishi Vigyan Kendra (KVK) or agronomist before spraying.',
   };
 
-  const fitTags = [
-    soil?.soil_label,
-    `Season: ${seasonLabel}`,
-    result.irrigation_source,
-    result.soil_physics?.water_drainage,
-  ].filter(Boolean);
+  const localizedSoil = t.soilNames?.[soil?.soil_type] || soil?.soil_label;
+  const localizedIrr = result.irrigation_source ? (t.soilPage?.irrigation?.[result.irrigation_source] || result.irrigation_source) : null;
+  const localizedDrain = result.soil_physics?.water_drainage ? (t.drainage?.drainOpts?.[result.soil_physics.water_drainage] || result.soil_physics.water_drainage) : null;
+  const fitTags = [localizedSoil, `${r.seasonTag}: ${seasonLabel}`, localizedIrr, localizedDrain].filter(Boolean);
 
   function handleVoice() {
     if (speaking) {
       stop();
       return;
     }
-    const text = `AGRISENSE report for ${cleanPlace} in ${seasonLabel}. Temperature ${weather.temperature_c} degrees Celsius, humidity ${weather.humidity_pct} percent, 7-day rain ${weather.rainfall_mm_7d} millimeters. Recommended crop: ${localName}. Expected yield ${perMin} to ${perMax} tonnes per ${isHa ? 'hectare' : 'acre'}. Fertilizer tip: ${activeCrop.fertilizer}. Pest tip: ${activeCrop.pest}.`;
-    speak(text, langCode);
+    const R = VOICE_REPLIES[langCode] || VOICE_REPLIES.en;
+    const soilNames = VOICE_SOIL_NAMES[langCode] || VOICE_SOIL_NAMES.en;
+    const seasonNames = VOICE_SEASON_LABELS[langCode] || VOICE_SEASON_LABELS.en;
+    const altName = top3[1] ? getLocalizedCropName(top3[1].crop_id, langCode).split('/')[0].trim() : '';
+    const spokenCrop = localName.split('/')[0].trim();
+    const cropSentence = R.bestCrop({
+      place: cleanPlace,
+      season: seasonNames[season] || seasonLabel,
+      soil: soilNames[soil?.soil_type] || localizedSoil,
+      crop: spokenCrop,
+      minA: yr.per_acre_min_t,
+      maxA: yr.per_acre_max_t,
+      minT: yr.total_min_t,
+      maxT: yr.total_max_t,
+      alt: altName,
+    });
+    const weatherSentence = R.weather({
+      place: cleanPlace,
+      temp: weather.temperature_c,
+      hum: weather.humidity_pct,
+      rain: weather.rainfall_mm_7d,
+      wind: weather.wind_kmh,
+    });
+    speak(`${cropSentence} ${weatherSentence}`, langCode);
   }
 
   return (
@@ -172,14 +186,13 @@ export default function FinalReportPage({
       id="section-report"
       className="relative min-h-screen w-full max-w-[1260px] mx-auto px-4 sm:px-8 py-24 flex flex-col justify-center space-y-5"
     >
-      {/* Header row */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#98E68C]">
-            05 · Unified Farm Intelligence Report
+            {r.step}
           </span>
           <h2 className="mt-1 text-2xl sm:text-4xl font-bold tracking-tight text-gradient-sage">
-            Weather, Forecast &amp; Crop Care
+            {r.title}
           </h2>
         </div>
 
@@ -189,14 +202,13 @@ export default function FinalReportPage({
         </span>
       </div>
 
-      {/* Top Bento Strip: Live Open-Meteo Metrics + Compact 7-day Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-5 grid grid-cols-2 gap-3">
           {[
-            { icon: Thermometer, label: 'Temperature', value: `${weather.temperature_c}°C`, sub: `Feels ${weather.feels_like_c ?? weather.temperature_c}° · ${weather.temp_min_c ?? '—'}°/${weather.temp_max_c ?? '—'}°` },
-            { icon: Droplets, label: 'Humidity', value: `${weather.humidity_pct}%`, sub: weather.condition },
-            { icon: CloudRain, label: '7-Day Rain', value: `${weather.rainfall_mm_7d} mm`, sub: weather.is_live ? 'Open-Meteo Live' : 'Regional Est.' },
-            { icon: Wind, label: 'Wind Speed', value: `${weather.wind_kmh} km/h`, sub: `UV ${weather.uv_index ?? 7} · ${weather.sunshine_hrs ?? 7.2}h sun` },
+            { icon: Thermometer, label: r.temp, value: `${weather.temperature_c}°C`, sub: `${r.feels} ${weather.feels_like_c ?? weather.temperature_c}° · ${weather.temp_min_c ?? '—'}°/${weather.temp_max_c ?? '—'}°` },
+            { icon: Droplets, label: r.humidity, value: `${weather.humidity_pct}%`, sub: weather.condition },
+            { icon: CloudRain, label: r.rain7d, value: `${weather.rainfall_mm_7d} mm`, sub: weather.is_live ? r.liveOpenMeteo : r.regionalEst },
+            { icon: Wind, label: r.wind, value: `${weather.wind_kmh} km/h`, sub: `UV ${weather.uv_index ?? 7} · ${weather.sunshine_hrs ?? 7.2}h ${r.sun}` },
           ].map((m) => (
             <div key={m.label} className="glass-card rounded-2xl p-3.5 space-y-1">
               <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-300">
@@ -212,12 +224,12 @@ export default function FinalReportPage({
         <div className="lg:col-span-7 glass-card-strong rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-mist-200">
-              7-Day Temperature &amp; Rainfall Trend
+              {r.trend}
             </h3>
             <div className="flex items-center gap-3 text-[10px] text-mist-300">
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#98E68C]" /> Max °C</span>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#8ab4cf]" /> Min °C</span>
-              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[#67c8de]/60" /> Rain</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#98E68C]" /> {r.maxC}</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#8ab4cf]" /> {r.minC}</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[#67c8de]/60" /> {r.rain}</span>
             </div>
           </div>
           <CompactSevenDayChart days={weather.forecast_7d} />
@@ -231,7 +243,6 @@ export default function FinalReportPage({
         </div>
       )}
 
-      {/* Crop Recommendation Hero with Quick Top-3 Pill Switcher */}
       <div className="glass-card-strong rounded-[28px] p-5 sm:p-6 space-y-4 border border-[#98E68C]/30">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5 rounded-full bg-black/45 p-1 border border-white/10">
@@ -253,7 +264,7 @@ export default function FinalReportPage({
               );
             })}
           </div>
-          <span className="text-[11px] text-mist-300">Water Need: <strong className="text-white">{activeCrop.water_need}</strong></span>
+          <span className="text-[11px] text-mist-300">{r.waterNeed}: <strong className="text-white">{activeCrop.water_need}</strong></span>
         </div>
 
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -265,7 +276,7 @@ export default function FinalReportPage({
               )}
             </h3>
             <p className="text-xs sm:text-sm text-mist-100/90 leading-relaxed">
-              <strong className="text-white">Fits your farm:</strong> {activeCrop.summary}
+              <strong className="text-white">{r.fitsFarm}:</strong> {activeCrop.summary}
             </p>
             <div className="flex flex-wrap gap-1.5 pt-0.5">
               {fitTags.map((tag) => (
@@ -279,19 +290,18 @@ export default function FinalReportPage({
 
           <div className="rounded-2xl border border-white/12 bg-black/50 px-4 py-3 text-left sm:text-right shrink-0">
             <p className="text-[10px] uppercase tracking-wider text-mist-400 flex items-center sm:justify-end gap-1">
-              <TrendingUp className="h-3 w-3 text-[#98E68C]" /> Expected Yield
+              <TrendingUp className="h-3 w-3 text-[#98E68C]" /> {r.expectedYield}
             </p>
             <p className="text-2xl font-bold text-white tabular-nums">
               {perMin} – {perMax} <span className="text-xs font-normal text-mist-300">{unitLabel}</span>
             </p>
             <p className="text-[11px] text-[#98E68C]">
-              Total: {yr.total_min_t}–{yr.total_max_t} tonnes ({yr.land_acres} ac)
+              {r.total}: {yr.total_min_t}–{yr.total_max_t} {t.tonnes} ({yr.land_acres} ac)
             </p>
           </div>
         </div>
       </div>
 
-      {/* Integrated Tabbed Crop Care & Protection */}
       <div className="glass-card-strong rounded-[28px] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex rounded-full bg-black/50 p-1 border border-white/10">
@@ -299,28 +309,24 @@ export default function FinalReportPage({
               type="button"
               onClick={() => setCareTab('fertilizer')}
               className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                careTab === 'fertilizer'
-                  ? 'bg-white text-[#111412]'
-                  : 'text-mist-300 hover:text-white'
+                careTab === 'fertilizer' ? 'bg-white text-[#111412]' : 'text-mist-300 hover:text-white'
               }`}
             >
               <FlaskConical className="h-3.5 w-3.5" />
-              Fertilizer Schedule
+              {r.fertTab}
             </button>
             <button
               type="button"
               onClick={() => setCareTab('pest')}
               className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
-                careTab === 'pest'
-                  ? 'bg-white text-[#111412]'
-                  : 'text-mist-300 hover:text-white'
+                careTab === 'pest' ? 'bg-white text-[#111412]' : 'text-mist-300 hover:text-white'
               }`}
             >
               <Bug className="h-3.5 w-3.5" />
-              Pest &amp; Disease Protection
+              {r.pestTab}
             </button>
           </div>
-          <span className="text-[10px] text-mist-400">Tailored for {localName}</span>
+          <span className="text-[10px] text-mist-400">{r.tailoredFor}: {localName}</span>
         </div>
 
         {careTab === 'fertilizer' ? (
@@ -335,7 +341,7 @@ export default function FinalReportPage({
                   <p className="text-[11px] text-mist-200/90 leading-relaxed">{st.inputs}</p>
                 </div>
                 <div className="space-y-1 border-t border-white/10 pt-2">
-                  <p className="text-[10px] font-semibold text-white">Dose: {st.dosage}</p>
+                  <p className="text-[10px] font-semibold text-white">{r.dose}: {st.dosage}</p>
                   <p className="text-[10px] text-[#b4e6ba] flex items-start gap-1">
                     <Leaf className="h-3 w-3 shrink-0 mt-0.5" />
                     <span>{st.organic}</span>
@@ -353,12 +359,12 @@ export default function FinalReportPage({
                   <span className="inline-block mt-1 rounded-full bg-white/8 px-2 py-0.5 text-[9.5px] text-mist-300">{p.risk}</span>
                 </div>
                 <div className="space-y-1 text-[11px] leading-relaxed">
-                  <p className="text-[#c1f0c7]"><strong className="text-[#98E68C]">Organic first:</strong> {p.organic}</p>
-                  <p className="text-mist-200/85"><strong className="text-white">If severe:</strong> {p.chemical}</p>
+                  <p className="text-[#c1f0c7]"><strong className="text-[#98E68C]">{r.organicFirst}:</strong> {p.organic}</p>
+                  <p className="text-mist-200/85"><strong className="text-white">{r.ifSevere}:</strong> {p.chemical}</p>
                 </div>
                 <div className="border-t border-white/10 pt-2 text-[10px] text-mist-300 flex flex-col gap-0.5">
                   <span className="flex items-start gap-1"><ShieldCheck className="h-3 w-3 shrink-0 text-[#67c8de]" />{p.safety}</span>
-                  <span className="text-mist-400">Waiting period: {p.waiting_period}</span>
+                  <span className="text-mist-400">{r.waiting}: {p.waiting_period}</span>
                 </div>
               </div>
             ))}
@@ -371,7 +377,6 @@ export default function FinalReportPage({
         </div>
       </div>
 
-      {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
         {supported && (
           <button
@@ -380,7 +385,7 @@ export default function FinalReportPage({
             className="mint-cta inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-semibold"
           >
             {speaking ? <Square className="h-3.5 w-3.5" /> : <Volume2 className="h-4 w-4" />}
-            <span>{speaking ? 'Stop Readout' : 'Listen in your language'}</span>
+            <span>{speaking ? t.stopBtn : t.listenBtn}</span>
           </button>
         )}
 
@@ -390,7 +395,7 @@ export default function FinalReportPage({
           className="glass-pill inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-semibold text-white hover:border-[#98E68C]/50 transition"
         >
           <RotateCcw className="h-3.5 w-3.5 text-[#98E68C]" />
-          <span>Analyze another plot</span>
+          <span>{t.newAnalysis}</span>
         </button>
       </div>
     </section>

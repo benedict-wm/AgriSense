@@ -1,3 +1,5 @@
+import { FULL_COPY } from './fullCopy';
+
 export const TRANSLATIONS = {
   en: {
     brand: 'AGRISENSE',
@@ -575,5 +577,7 @@ export const TRANSLATIONS = {
 };
 
 export function useT(langCode) {
-  return TRANSLATIONS[langCode] || TRANSLATIONS.en;
+  const base = TRANSLATIONS[langCode] || TRANSLATIONS.en;
+  const full = FULL_COPY[langCode] || FULL_COPY.en;
+  return { ...base, ...full };
 }

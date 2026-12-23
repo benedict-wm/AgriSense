@@ -5,6 +5,7 @@ from backend.data.soil_profiles import SOIL_PROFILES
 from backend.routes.location import router as location_router
 from backend.routes.soil import router as soil_router
 from backend.routes.recommend import router as recommend_router
+from backend.routes.voice import router as voice_router
 from backend.services.ml_service import ml_service
 
 app = FastAPI(
@@ -24,6 +25,7 @@ app.add_middleware(
 app.include_router(location_router)
 app.include_router(soil_router)
 app.include_router(recommend_router)
+app.include_router(voice_router)
 
 
 @app.get("/api/health")

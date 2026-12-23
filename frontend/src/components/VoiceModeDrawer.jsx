@@ -11,9 +11,11 @@ import {
   Square,
   Sparkles,
 } from 'lucide-react';
-import { getSpeechLocale } from '../i18n/languages';
+import { SUPPORTED_LANGUAGES, getSpeechLocale } from '../i18n/languages';
+import { VOICE_UI, detectScriptLanguage } from '../i18n/voiceCopy';
+import { searchLocations } from '../services/api';
 import { useSpeechReadout } from '../hooks/useSpeechReadout';
-import { processVoiceInput } from '../utils/voiceAssistant';
+import { isLikelyFarmQuestion, processVoiceInput } from '../utils/voiceAssistant';
 
 const STARTER_CHIPS = [
   'Best crop for my soil?',
@@ -147,21 +149,33 @@ function ReactiveVoiceOrb({ state, volumeRef, onClick }) {
  * Matches #F4F7F5 / #111412 / mint-lime (#98E68C -> #47CF92) palette.
  */
 export default function VoiceModeDrawer({
+  t,
   open,
   onClose,
   langCode,
+  onLangChange,
   result,
   form,
+  setForm,
+  onLocationResolved,
+  onAnalyzeForVoice,
   onVoiceAction,
 }) {
+  const v = t.voice;
+  const vui = VOICE_UI[langCode] || VOICE_UI.en;
   const [phase, setPhase] = useState('idle'); // idle | listening | thinking | speaking
   const [liveTranscript, setLiveTranscript] = useState('');
   const [lastUserText, setLastUserText] = useState('');
   const [reply, setReply] = useState('');
+  const [replyLang, setReplyLang] = useState(langCode || 'en');
   const [muted, setMuted] = useState(false);
   const [continuous, setContinuous] = useState(false);
   const [textInput, setTextInput] = useState('');
   const [micError, setMicError] = useState('');
+
+  useEffect(() => {
+    setReplyLang(langCode || 'en');
+  }, [langCode]);
 
   const recognitionRef = useRef(null);
   const streamRef = useRef(null);
@@ -173,7 +187,7 @@ export default function VoiceModeDrawer({
   const continuousRef = useRef(false);
   continuousRef.current = continuous;
 
-  const { speak, stop: stopTts, supported: ttsSupported } = useSpeechReadout();
+  const { speak, stop: stopTts, unlock: unlockAudio, supported: ttsSupported } = useSpeechReadout();
 
   const srSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -217,25 +231,31 @@ export default function VoiceModeDrawer({
       };
       sample();
     } catch {
-      setMicError('Mic access blocked — you can type or tap a chip below.');
+      setMicError(vui.micBlocked);
     }
-  }, []);
+  }, [vui.micBlocked]);
 
   const cleanupListening = useCallback(() => {
     clearTimeout(silenceTimerRef.current);
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore already stopped
-    }
+    const rec = recognitionRef.current;
     recognitionRef.current = null;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.stop();
+      } catch {
+        // ignore already stopped
+      }
+    }
     stopMicMeter();
   }, [stopMicMeter]);
 
   const startListeningRef = useRef(null);
 
   const submitUtterance = useCallback(
-    (text) => {
+    async (text) => {
       const clean = (text || '').trim();
       cleanupListening();
       if (!clean) {
@@ -248,14 +268,12 @@ export default function VoiceModeDrawer({
       transcriptBufRef.current = '';
       setPhase('thinking');
 
-      setTimeout(() => {
-        const { reply: ans, action } = processVoiceInput(clean, { form, result, langCode });
+      const speakAndFinish = (ans, speakLang) => {
         setReply(ans);
-        if (action && onVoiceAction) onVoiceAction(action);
-
+        setReplyLang(speakLang);
         if (!muted && ttsSupported) {
           setPhase('speaking');
-          speak(ans, langCode, {
+          speak(ans, speakLang, {
             onDone: () => {
               setPhase('idle');
               if (continuousRef.current && srSupported) {
@@ -266,25 +284,135 @@ export default function VoiceModeDrawer({
         } else {
           setPhase('idle');
         }
-      }, 320);
+      };
+
+      const inputLang = detectScriptLanguage(clean, langCode || 'en');
+      let parsed = processVoiceInput(clean, { form, result, langCode: inputLang });
+      let speakLang = parsed.replyLang || inputLang;
+      let activeResult = result;
+      let activeForm = form;
+
+      // Helper: resolve a spoken place name, save it to form, and auto-run live analysis
+      const resolveAndAnalyzePlace = async (placeQuery, questionText) => {
+        try {
+          const hits = await searchLocations(placeQuery);
+          const loc = hits?.[0];
+          const isRealMatch =
+            loc &&
+            (loc.source === 'open-meteo' ||
+              loc.source === 'nominatim' ||
+              loc.display_name.includes(','));
+          if (!isRealMatch) return null;
+
+          const nextForm = {
+            ...form,
+            locationQuery: loc.display_name,
+            state: loc.state,
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            soilType: form?.soilTouched ? form.soilType : loc.suggested_soil || form?.soilType || 'alluvial',
+            selectedFromList: true,
+          };
+          setForm?.(nextForm);
+
+          // If the user didn't speak a specific Indic script, switch to the state's language automatically
+          const hasExplicitScript = detectScriptLanguage(clean, '__none__') !== '__none__';
+          if (!hasExplicitScript) {
+            onLocationResolved?.(loc, true);
+            speakLang = loc.detected_language || speakLang;
+          } else {
+            onLocationResolved?.(loc, false);
+          }
+
+          if (onAnalyzeForVoice) {
+            const fresh = await onAnalyzeForVoice(nextForm, { scrollToResults: false });
+            if (fresh) {
+              activeForm = nextForm;
+              activeResult = fresh;
+              return processVoiceInput(questionText || 'best crop', {
+                form: nextForm,
+                result: fresh,
+                langCode: speakLang,
+              });
+            }
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      };
+
+      // Case 1: User gave an explicit "set location to X" command
+      if (parsed.action?.type === 'set_location' && parsed.action.value) {
+        const autoRes = await resolveAndAnalyzePlace(parsed.action.value, 'best crop');
+        if (autoRes) {
+          speakAndFinish(autoRes.reply, speakLang);
+          return;
+        }
+      }
+
+      // Case 2: No result yet, and user spoke a bare district/city name (e.g. "Warangal", "వరంగల్", "Hyderabad")
+      const wordCount = clean.split(/\s+/).length;
+      if (
+        !activeResult &&
+        !parsed.action &&
+        clean.length >= 2 &&
+        clean.length <= 42 &&
+        wordCount <= 4 &&
+        !isLikelyFarmQuestion(clean)
+      ) {
+        const autoRes = await resolveAndAnalyzePlace(clean, 'best crop');
+        if (autoRes) {
+          speakAndFinish(autoRes.reply, speakLang);
+          return;
+        }
+      }
+
+      // Case 3: User ALREADY has a location entered, no result yet, and asked a farm/weather question
+      if (!activeResult && !parsed.action && activeForm?.locationQuery?.trim() && onAnalyzeForVoice) {
+        const fresh = await onAnalyzeForVoice(activeForm, { scrollToResults: false });
+        if (fresh) {
+          parsed = processVoiceInput(clean, {
+            form: activeForm,
+            result: fresh,
+            langCode: speakLang,
+          });
+        }
+      }
+
+      if (parsed.action && onVoiceAction) onVoiceAction(parsed.action);
+      speakAndFinish(parsed.reply, parsed.replyLang || speakLang);
     },
-    [cleanupListening, form, result, langCode, onVoiceAction, muted, ttsSupported, speak, srSupported]
+    [
+      cleanupListening,
+      form,
+      setForm,
+      result,
+      langCode,
+      onLocationResolved,
+      onAnalyzeForVoice,
+      onVoiceAction,
+      muted,
+      ttsSupported,
+      speak,
+      srSupported,
+    ]
   );
 
   const startListening = useCallback(() => {
     setMicError('');
+    unlockAudio();
     stopTts();
     cleanupListening();
 
     if (!srSupported) {
-      setMicError('Browser speech input unavailable — tap a chip or type below.');
+      setMicError(vui.srUnavailable);
       return;
     }
 
     transcriptBufRef.current = '';
     setLiveTranscript('');
     setPhase('listening');
-    startMicMeter();
 
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = new SR();
@@ -311,13 +439,22 @@ export default function VoiceModeDrawer({
     };
 
     rec.onerror = (ev) => {
-      if (ev.error === 'not-allowed') setMicError('Microphone permission denied.');
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        setMicError(vui.permDenied);
+      } else if (ev.error === 'audio-capture') {
+        setMicError(vui.micBlocked);
+      } else if (ev.error === 'network') {
+        setMicError('Speech service network error — please type or tap a chip below.');
+      } else if (ev.error !== 'aborted' && ev.error !== 'no-speech') {
+        setMicError(`Voice error (${ev.error}) — try typing or tapping a chip below.`);
+      }
       cleanupListening();
       setPhase('idle');
     };
 
     rec.onend = () => {
       stopMicMeter();
+      recognitionRef.current = null;
       if (transcriptBufRef.current.trim()) {
         const pending = transcriptBufRef.current;
         transcriptBufRef.current = '';
@@ -331,9 +468,19 @@ export default function VoiceModeDrawer({
     try {
       rec.start();
     } catch {
+      setMicError(vui.micBlocked);
       setPhase('idle');
+      return;
     }
-  }, [cleanupListening, langCode, srSupported, startMicMeter, stopMicMeter, stopTts, submitUtterance]);
+
+    // Start volume visualizer slightly AFTER SpeechRecognition claims the mic
+    // so getUserMedia never blocks or aborts SpeechRecognition on Windows mics.
+    setTimeout(() => {
+      if (recognitionRef.current === rec) {
+        startMicMeter().catch(() => {});
+      }
+    }, 180);
+  }, [cleanupListening, langCode, srSupported, startMicMeter, stopMicMeter, stopTts, submitUtterance, unlockAudio, vui.micBlocked, vui.permDenied, vui.srUnavailable]);
 
   startListeningRef.current = startListening;
 
@@ -372,12 +519,12 @@ export default function VoiceModeDrawer({
 
   const statusLabel =
     phase === 'listening'
-      ? 'Listening…'
+      ? v.listening
       : phase === 'thinking'
-      ? 'Thinking…'
+      ? v.thinking
       : phase === 'speaking'
-      ? 'Speaking · tap orb to interrupt'
-      : 'Tap orb to speak';
+      ? v.speaking
+      : v.idle;
 
   return (
     <AnimatePresence>
@@ -390,13 +537,29 @@ export default function VoiceModeDrawer({
           className="fixed bottom-4 right-4 left-4 sm:left-auto sm:bottom-5 sm:right-5 sm:w-[378px] z-50 rounded-[28px] border border-[rgba(17,20,18,0.1)] bg-[rgba(244,247,245,0.92)] text-[#111412] shadow-[0_24px_64px_rgba(17,20,18,0.28)] overflow-hidden"
           style={{ backdropFilter: 'blur(18px)', WebkitBackdropFilter: 'blur(18px)' }}
         >
-          {/* Compact header */}
-          <div className="flex items-center justify-between px-4 pt-4 pb-1">
-            <div className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${phase === 'listening' ? 'bg-[#47CF92] animate-pulse' : phase === 'speaking' ? 'bg-[#288f61]' : 'bg-[#111412]/30'}`} />
-              <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#288f61]">
-                AGRISENSE Voice · {getSpeechLocale(langCode)}
+          {/* Compact header with direct voice language picker */}
+          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${phase === 'listening' ? 'bg-[#47CF92] animate-pulse' : phase === 'speaking' ? 'bg-[#288f61]' : 'bg-[#111412]/30'}`} />
+              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#288f61] truncate">
+                {v.header}
               </span>
+              <select
+                value={langCode}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setReplyLang(next);
+                  onLangChange?.(next);
+                }}
+                aria-label="Voice language"
+                className="rounded-full border border-black/10 bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-[#111412] focus:outline-none focus:border-[#47CF92]"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.native}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="flex items-center gap-1">
@@ -436,7 +599,7 @@ export default function VoiceModeDrawer({
                 className="inline-flex items-center gap-1 rounded-full bg-[#111412] px-3 py-1 text-[10px] font-semibold text-white hover:bg-[#232b26]"
               >
                 <Square className="h-2.5 w-2.5 fill-current" />
-                Stop &amp; Send
+                {v.stopSend}
               </button>
             )}
             {reply && phase !== 'listening' && (
@@ -445,12 +608,12 @@ export default function VoiceModeDrawer({
                 onClick={() => {
                   if (muted || !ttsSupported) return;
                   setPhase('speaking');
-                  speak(reply, langCode, { onDone: () => setPhase('idle') });
+                  speak(reply, replyLang, { onDone: () => setPhase('idle') });
                 }}
                 className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white/80 px-2.5 py-1 text-[10px] font-semibold text-[#111412] hover:border-[#288f61]/45"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
-                Replay
+                {v.replay}
               </button>
             )}
             <button
@@ -463,7 +626,7 @@ export default function VoiceModeDrawer({
               }`}
             >
               {continuous ? <Mic className="h-2.5 w-2.5" /> : <MicOff className="h-2.5 w-2.5" />}
-              Hands-Free {continuous ? 'On' : 'Off'}
+              {continuous ? v.handsFreeOn : v.handsFreeOff}
             </button>
           </div>
 
@@ -473,13 +636,13 @@ export default function VoiceModeDrawer({
               {micError && <p className="text-[11px] text-amber-700">{micError}</p>}
               {(liveTranscript || lastUserText) && (
                 <p className="text-[11px] text-[#444A46]">
-                  <strong className="text-[#111412]">You:</strong>{' '}
+                  <strong className="text-[#111412]">{v.you}:</strong>{' '}
                   {liveTranscript || lastUserText}
                 </p>
               )}
               {reply && (
                 <p className="text-xs text-[#111412] leading-relaxed">
-                  <strong className="text-[#288f61]">AGRISENSE:</strong> {reply}
+                  <strong className="text-[#288f61]">{v.bot}:</strong> {reply}
                 </p>
               )}
             </div>
@@ -487,11 +650,14 @@ export default function VoiceModeDrawer({
 
           {/* Compact quick-ask starter chips */}
           <div className="px-4 pb-3 flex flex-wrap gap-1.5">
-            {STARTER_CHIPS.map((chip) => (
+            {(v.chips || STARTER_CHIPS).map((chip) => (
               <button
                 key={chip}
                 type="button"
-                onClick={() => submitUtterance(chip)}
+                onClick={() => {
+                  unlockAudio();
+                  submitUtterance(chip);
+                }}
                 className="rounded-full border border-black/10 bg-white/75 px-2.5 py-1 text-[10.5px] font-medium text-[#24332a] hover:border-[#288f61]/55 hover:bg-[#e6f7ec] transition"
               >
                 {chip}
@@ -503,6 +669,7 @@ export default function VoiceModeDrawer({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              unlockAudio();
               submitUtterance(textInput);
               setTextInput('');
             }}
@@ -512,7 +679,7 @@ export default function VoiceModeDrawer({
               type="text"
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Ask or say “Set location to Pune”…"
+              placeholder={v.placeholder}
               className="flex-1 rounded-full border border-black/12 bg-white/90 px-3.5 py-2 text-xs text-[#111412] placeholder:text-[#667069] focus:outline-none focus:border-[#47CF92]"
             />
             <button
