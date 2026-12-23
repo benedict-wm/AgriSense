@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, getSpeechLocale } from '../i18n/languages';
 import { VOICE_UI, detectScriptLanguage } from '../i18n/voiceCopy';
-import { searchLocations } from '../services/api';
+import { getVoiceStatus, searchLocations, voiceChat } from '../services/api';
 import { useSpeechReadout } from '../hooks/useSpeechReadout';
 import { isLikelyFarmQuestion, processVoiceInput } from '../utils/voiceAssistant';
 
@@ -172,10 +172,19 @@ export default function VoiceModeDrawer({
   const [continuous, setContinuous] = useState(false);
   const [textInput, setTextInput] = useState('');
   const [micError, setMicError] = useState('');
+  const [aiReady, setAiReady] = useState(false);
+  const historyRef = useRef([]);
 
   useEffect(() => {
     setReplyLang(langCode || 'en');
   }, [langCode]);
+
+  useEffect(() => {
+    if (!open) return;
+    getVoiceStatus()
+      .then((s) => setAiReady(Boolean(s?.gemini_configured)))
+      .catch(() => setAiReady(false));
+  }, [open]);
 
   const recognitionRef = useRef(null);
   const streamRef = useRef(null);
@@ -271,6 +280,11 @@ export default function VoiceModeDrawer({
       const speakAndFinish = (ans, speakLang) => {
         setReply(ans);
         setReplyLang(speakLang);
+        historyRef.current = [
+          ...historyRef.current.slice(-4),
+          { role: 'user', text: clean },
+          { role: 'assistant', text: ans },
+        ];
         if (!muted && ttsSupported) {
           setPhase('speaking');
           speak(ans, speakLang, {
@@ -284,6 +298,25 @@ export default function VoiceModeDrawer({
         } else {
           setPhase('idle');
         }
+      };
+
+      const askGeminiOrFallback = async (questionText, targetLang, curForm, curResult, localFallback) => {
+        try {
+          const ai = await voiceChat({
+            message: questionText,
+            lang: targetLang,
+            history: historyRef.current.slice(-6),
+            form: curForm,
+            result: curResult,
+          });
+          if (ai?.provider === 'gemini' && ai?.reply) {
+            setAiReady(true);
+            return ai.reply;
+          }
+        } catch {
+          // graceful fallback to local responder below
+        }
+        return localFallback;
       };
 
       const inputLang = detectScriptLanguage(clean, langCode || 'en');
@@ -346,7 +379,8 @@ export default function VoiceModeDrawer({
       if (parsed.action?.type === 'set_location' && parsed.action.value) {
         const autoRes = await resolveAndAnalyzePlace(parsed.action.value, 'best crop');
         if (autoRes) {
-          speakAndFinish(autoRes.reply, speakLang);
+          const finalReply = await askGeminiOrFallback(clean, speakLang, activeForm, activeResult, autoRes.reply);
+          speakAndFinish(finalReply, speakLang);
           return;
         }
       }
@@ -363,7 +397,8 @@ export default function VoiceModeDrawer({
       ) {
         const autoRes = await resolveAndAnalyzePlace(clean, 'best crop');
         if (autoRes) {
-          speakAndFinish(autoRes.reply, speakLang);
+          const finalReply = await askGeminiOrFallback(clean, speakLang, activeForm, activeResult, autoRes.reply);
+          speakAndFinish(finalReply, speakLang);
           return;
         }
       }
@@ -372,6 +407,7 @@ export default function VoiceModeDrawer({
       if (!activeResult && !parsed.action && activeForm?.locationQuery?.trim() && onAnalyzeForVoice) {
         const fresh = await onAnalyzeForVoice(activeForm, { scrollToResults: false });
         if (fresh) {
+          activeResult = fresh;
           parsed = processVoiceInput(clean, {
             form: activeForm,
             result: fresh,
@@ -381,7 +417,12 @@ export default function VoiceModeDrawer({
       }
 
       if (parsed.action && onVoiceAction) onVoiceAction(parsed.action);
-      speakAndFinish(parsed.reply, parsed.replyLang || speakLang);
+      const targetLang = parsed.replyLang || speakLang;
+      const shouldUseGemini = !parsed.action || parsed.action.type === 'analyze';
+      const finalReply = shouldUseGemini
+        ? await askGeminiOrFallback(clean, targetLang, activeForm, activeResult, parsed.reply)
+        : parsed.reply;
+      speakAndFinish(finalReply, targetLang);
     },
     [
       cleanupListening,
@@ -544,6 +585,11 @@ export default function VoiceModeDrawer({
               <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#288f61] truncate">
                 {v.header}
               </span>
+              {aiReady && (
+                <span className="rounded-full bg-[#47CF92]/20 border border-[#288f61]/30 px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider text-[#14583b]">
+                  AI
+                </span>
+              )}
               <select
                 value={langCode}
                 onChange={(e) => {

@@ -37,3 +37,19 @@ export async function getRecommendation(payload) {
   }
   return res.json();
 }
+
+export async function getVoiceStatus() {
+  const res = await fetch(`${API_BASE}/voice/status`);
+  if (!res.ok) return { gemini_configured: false, model: null };
+  return res.json();
+}
+
+export async function voiceChat(payload) {
+  const res = await fetch(`${API_BASE}/voice/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error('Voice chat failed');
+  return res.json();
+}
